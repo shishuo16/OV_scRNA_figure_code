@@ -1,0 +1,262 @@
+---
+title: "Figure 2"
+author: "Shi Shuo"
+date: "2025-07-21"
+output: html_document
+---
+
+```{r}
+library(RColorBrewer)
+library(circlize)
+library(ComplexHeatmap)
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(ggsci)
+library(gplots)
+library(Hmisc)
+library(igraph)
+library(jcolors)
+library(lattice)
+library(pheatmap)
+library(readxl)
+library(reshape2)
+library(Seurat)
+library(tibble)
+library(tidyr)
+```
+#fig 2a
+```{r}
+ave_v<-read.csv("ageGene.cellType.averageExp.csv", row.names = 1)
+
+pdf("age_genes.heatmap.scale.pdf", width=9, height=6)
+pheatmap(t(scale(t(ave_v))),
+    breaks=seq(-2,2, length.out=101),
+    #annotation_col=anno_col,
+    #annotation_row=anno_row,
+    #annotation_colors=ann_colors,
+    show_rownames=F
+    )
+dev.off()
+```
+
+#fig 2b
+```{r}
+samp_gene<-read.csv("ageGene.majorCellType.sample.averageExp.csv", row.names = 1)
+
+genei<-"CDKN2A" #"CDKN1A"
+ggplot(samp_gene %>% filter(gene==genei) , aes(x=cell_type, y=value, color=cell_type)) + 
+  geom_boxplot(outlier.color = "NA") +
+  geom_jitter(width = 0.2, alpha = 0.5, size=0.5) +
+  stat_compare_means(
+    comparisons = combn(sort(unique(samp_gene$cell_type)), 2, simplify = FALSE),
+    method = "wilcox.test",
+    label = "p.signif",
+    hide.ns = F
+  )+
+  scale_color_manual(values = c("#ED553B", "#154360", "#FFC300", "#1ABC9C"))+
+  theme_classic2()+
+  theme(legend.position="NA")+
+  labs(x = "Cell type", y = paste0("Expression of ",genei))
+```
+
+#fig 2c
+```{r}
+gene_diff<-read.csv("cellTypeSpecAgeGene.csv", row.names = 1)
+
+#pathway enrich
+for(cc in unique(gene_diff$cell_type)){
+  gene1<-gene_diff %>% filter(cell_type==cc) %>% pull(gene)
+  pathwayEnrich_4D(gene1, cc)
+}
+
+pathwayEnrich_4D<-function(gene, out){
+    suppressPackageStartupMessages(library(clusterProfiler))
+    suppressPackageStartupMessages(library(org.Hs.eg.db))
+    suppressPackageStartupMessages(library(ReactomePA))
+    suppressPackageStartupMessages(library(dplyr))
+    suppressPackageStartupMessages(library(ggplot2))
+
+    dir.create(out, recursive = T, showWarnings = F)
+    genes <- gene
+
+    gene_entrez <- bitr(genes,
+                        fromType = "SYMBOL",
+                        toType = "ENTREZID",
+                        OrgDb = org.Hs.eg.db)
+
+    gene_entrez <- gene_entrez[!is.na(gene_entrez$ENTREZID), ]
+
+    cat("KEGG enrichment start ...\n")
+    kegg_enrich <- enrichKEGG(gene = gene_entrez$ENTREZID,
+                              organism = 'hsa',
+                              pvalueCutoff = 0.05,
+                              qvalueCutoff = 0.05,
+                              pAdjustMethod = "BH"
+                              ) %>% filter(p.adjust < 0.05)
+    if(nrow(kegg_enrich@result) > 0){
+    geneName<-apply(as.data.frame(kegg_enrich@result), 1, function(x){
+      geneid<-strsplit(x[8], "/") %>% as.data.frame()
+      names(geneid)<-c("ENTREZID")
+      return(geneid %>% left_join(gene_entrez, by="ENTREZID") %>% .$SYMBOL %>% paste(., collapse = "/"))
+     })
+    kegg_enrich@result$geneName<-geneName
+    }
+    df<-read.table("~/Documents/一妇婴/database/KEGG/hsa00001.level123.txt",head=T,sep="\t")
+    kegg_dat1<- kegg_enrich@result %>% left_join(df %>% dplyr::select(-Level3), by="ID")
+
+    write.table(kegg_dat1, fs::path(out, "KEGG.result.txt"), row.names = F, quote=F, sep="\t")
+
+    cat("GO enrichment start ...\n")
+    go_enrich <- enrichGO(gene = gene_entrez$ENTREZID,
+                          OrgDb = org.Hs.eg.db,
+                          ont = "ALL",
+                          pAdjustMethod = "BH",
+                          pvalueCutoff = 0.05,
+                          qvalueCutoff = 0.05,
+                          readable = TRUE) %>% filter(p.adjust < 0.05)
+    write.table(go_enrich@result, fs::path(out, "GO.result.txt"), row.names = F, quote=F, sep="\t")
+
+    cat("Reactome enrichment start ...\n")
+    reactome_enrich <- enrichPathway(gene = gene_entrez$ENTREZID,
+                                     organism = "human",
+                                     pAdjustMethod = "BH",
+                                     pvalueCutoff = 0.05,
+                                     qvalueCutoff = 0.05
+                                ) %>% filter(p.adjust < 0.05)
+
+     write.table(reactome_enrich@result, fs::path(out,  "Reactome.result.txt"), row.names = F, quote=F, sep="\t")
+
+    cat("Hallmark enrichment start ...\n")
+    hallmark<-read.gmt("~/Documents/一妇婴/卵巢癌研究/数据/database/hallmark/h.all.v2024.1.Hs.symbols.gmt")
+    hall_enrich <- enricher(gene = gene_entrez$SYMBOL,
+                                  TERM2GENE = hallmark,
+                                  pAdjustMethod = "BH",
+                                  pvalueCutoff = 0.05,
+                                  qvalueCutoff = 0.05
+                                  ) %>% filter(p.adjust < 0.05)
+    write.table(hall_enrich@result, fs::path(out,  "Hallmark.result.txt"), row.names = F, quote=F, sep="\t")
+
+    if(nrow(kegg_enrich@result) > 0){
+    f1<-dotplot(kegg_enrich, showCategory=20) + ggtitle("KEGG Pathway Enrichment")
+    pdf(fs::path(out, "KEGG.result.pdf"),width=6, height = 8)
+    plot(f1)
+    dev.off()
+    }
+
+    if(nrow(go_enrich@result) > 0){
+    f2<-dotplot(go_enrich, showCategory=20) + ggtitle("GO Enrichment")
+    pdf(fs::path(out, "GO.result.pdf"),width=6, height = 8)
+    plot(f2)
+    dev.off()
+    }
+
+    if(nrow(reactome_enrich@result) > 0){
+    f3<-dotplot(reactome_enrich, showCategory=20) + ggtitle("Reactome Pathway Enrichment")
+    pdf(fs::path(out, "Reactome.result.pdf"),width=6, height = 8)
+    plot(f3)
+    dev.off()
+    }
+
+    if(nrow(hall_enrich@result) > 0){
+    f4<-dotplot(hall_enrich, showCategory=20) + ggtitle("Hallmark Enrichment")
+    pdf(fs::path(out, "Hallmark.result.pdf"),width=6, height = 8)
+    plot(f4)
+    dev.off()
+    }
+}
+```
+#fig 2d 
+```{r}
+cs_score<-read.csv("CS_score.csv", row.names = 1)
+cs_score<-cs_score %>% filter(major_cell_type!="epithelial.cells")
+
+Final_annotation_sort<-cs_score %>% group_by(Final_annotation) %>% mutate(med_v = median(CS_score)) %>% select(Final_annotation, med_v) %>% unique() %>% arrange(desc(med_v)) %>% .$Final_annotation
+cs_score$Final_annotation <- factor(cs_score$Final_annotation, levels = Final_annotation_sort)
+
+col1<-c("#154360", "#FFC300", "#1ABC9C")
+
+g2<-ggplot(cs_score, aes(x=Final_annotation, y=CS_score, color=major_cell_type)) +
+  geom_boxplot(aes(fill=major_cell_type),alpha=0.75,outlier.colour=NA) +
+  scale_color_manual(values = col1)+
+  scale_fill_manual(values = col1)+
+  facet_row(~major_cell_type, scales = "free_x", space = "free") +
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 90, hjust = 1))
+```
+#fig 2e
+```{r}
+ggplot(res, aes(x=logfc, y=-log10(p.adj), color=Senescence.Effect, label=gene))+
+  geom_point(size=1)+
+  geom_text(data = res %>% filter(p.adj < 0.0001 & abs(logfc) > 0.5),
+            vjust = -1, size = 2) +
+  scale_color_manual(values = c("#166CBE","#CC2F2C"))+
+  labs(x="logfc (malignant Vs normal)")+
+  theme_minimal()
+```
+
+#fig 2f
+```{r}
+gene_diff<-read.table("cell_cs.corr.geneN50.txt")
+
+gene_diff_df<-gene_diff %>% select(-All) %>% pivot_longer(
+  .,
+  cols = c(Negative, Positive),
+  names_to = "direct",
+  values_to = "count"
+)
+gene_diff_df <- gene_diff_df %>% left_join((cs_score %>% as.data.frame() %>% select(Final_annotation, major_cell_type) %>% unique()), by="Final_annotation")
+gene_diff_df$Final_annotation<-factor(gene_diff_df$Final_annotation, levels = Final_annotation_sort)
+g1<-ggplot(gene_diff_df, aes(x = Final_annotation, y = count, fill = direct)) +
+  geom_bar(stat = "identity") +
+  scale_fill_manual(values = c("#4d4d4d", "#d7191c"), name="Correlation")+
+  facet_row(~major_cell_type, scales = "free_x", space = "free") +
+  theme_classic()+
+  ylab("No. of genes correlated with CS")+
+  theme(axis.text.x = element_text(angle = 90, hjust = 1))
+
+pdf("cell_cs_diffMarkerNum.pdf", width = 8, height = 7)
+plot(g1/g2)
+dev.off()
+
+```
+
+#fig2f
+```{r}
+res_all<-read.table("res_all.txt", head=T, sep = "\t")
+res_mat<-acast(res_all, cell~var, value.var = "pvalue")
+res_mat_new<-res_mat
+res_mat_new[res_mat>=0.05] <- 0
+res_mat_new[res_mat<0.05] <- 1
+res_mat_new<-t(res_mat_new)
+
+lab_mat<-acast(res_all, cell~var, value.var = "label") %>% t()
+lab_mat[which(lab_mat=="metastasis")]<-"Met"
+lab_mat[which(lab_mat=="yes")]<-"Yes"
+lab_mat[which(lab_mat=="no")]<-"No"
+lab_mat[which(lab_mat=="omentum")]<-"Ome"
+lab_mat[which(lab_mat=="peritoneum")]<-"Per"
+
+res_mat_new<-t(res_mat_new)
+lab_mat<-t(lab_mat)
+
+majorC<-data.frame(Final_annotation=rownames(res_mat_new)) %>% left_join(mm) %>% pull(major_cell_type)
+
+pdf("merge.heatmap.sigOrNot.pdf", width = 8, height = 16)
+h1<-ComplexHeatmap::Heatmap(res_mat_new, col=c("grey99","#FF8F30"),  name = "Sig or not",
+                            cluster_columns = T, cluster_rows = T,
+                            row_gap = unit(5, "mm"),
+                            show_column_dend = F, show_row_dend = F,
+                             row_names_side = "left",column_names_rot = -90,
+                             cell_fun = function(j, i, x, y, width, height, fill) {
+                               grid.text(lab_mat[i, j], x, y, gp = gpar(fontsize = 10, col="white", fontface = "bold"))
+                               grid.rect(x = x, y = y, width = width, height = height, gp = gpar(col = "grey95", lwd = 1, fill = NA))
+                               })
+plot(h1)
+dev.off()
+
+
+```
+
+
+

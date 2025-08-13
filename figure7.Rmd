@@ -1,0 +1,123 @@
+---
+title: "Figure 7"
+author: "Shi Shuo"
+date: "2025-07-22"
+output: html_document
+---
+
+```{r}
+library(RColorBrewer)
+library(circlize)
+library(ComplexHeatmap)
+library(corrplot)
+library(dplyr)
+library(GGally)
+library(ggplot2)
+library(ggpubr)
+library(ggsci)
+library(gplots)
+library(Hmisc)
+library(igraph)
+library(jcolors)
+library(lattice)
+library(pheatmap)
+library(readxl)
+library(reshape2)
+library(Seurat)
+library(SCENIC)
+library(tibble)
+library(tidyr)
+```
+#fig 7a
+```{r}
+#gene expr corr
+gene_expr<- read.csv("OVmarker.expr.csv", row.names = 1)
+colnames(gene_expr)<-gsub("[.]", "-", colnames(gene_expr))
+
+res_gene <- rcorr(as.matrix(t(scale(t(gene_expr)))), type = "pearson")
+corr_mat_gene <- res_gene$r
+pval_mat_gene <- res_gene$P
+pval_mat_gene[is.na(pval_mat_gene)]<-1
+
+col1<-colorRampPalette(c("#40A741","#FFFFFF","#CC2F2C"))(102)[-c(51,52)]
+
+corrplot(corr_mat_gene, type = "lower", order = "hclust", 
+         p.mat = pval_mat_gene, sig.level = 0.05, 
+        col=col1, tl.col = "black", insig="blank", tl.cex = 0.6)
+
+
+#cell ratio corr
+samp_cell <- read.csv("sample_cell_prop.csv")
+abundance_matrix <- acast(samp_cell, sample~cell_type, value.var = "Proportion")
+
+res <- rcorr(as.matrix(abundance_matrix), type = "pearson")
+corr_mat <- res$r
+pval_mat <- res$P
+pval_mat[is.na(pval_mat)]<-1
+
+col2<- colorRampPalette(rev(brewer.pal(9,"RdBu")[-c(4,6)]))(10)
+corrplot(corr_mat[ordered_labels,ordered_labels], type = "upper", 
+         p.mat = pval_mat[ordered_labels,ordered_labels], sig.level = 0.05, 
+        col=col2, tl.col = "black", insig="blank", tl.cex = 0.6)
+```
+
+#fig 7b
+```{r}
+rss<-readRDS("rss.rds")
+rssPlot <- plotRSS(rss)
+plot(rssPlot$plot + theme(axis.text.x=element_text(size=5), axis.text=element_text(color="black"))+
+        coord_flip())
+
+```
+#fig 7c
+```{r}
+ee<-read.table("network.KLF6VsSNHG29.e.txt", head=T, sep = "\t")
+#network plot
+net = network(ee, directed = F)
+
+x = data.frame(gene = network.vertex.names(net))
+x = x %>% left_join(diff_tf) %>%
+  mutate(Final_annotation=ifelse(is.na(Final_annotation), "Target gene", Final_annotation)) %>%
+  pull(Final_annotation)
+net %v% "party" = as.character(x)
+
+# node color palette
+
+y<-c("#E41A1C", "#0C5BB0FF", "#1B9E77")
+names(y) = sort(unique(x))
+
+#edge color
+edgelist <- as.matrix(net, matrix.type = "edgelist")
+nn=attr(edgelist, "vnames")
+gene_KLF6<-diff_tf[diff_tf$Final_annotation=="OV-KLF6",]$gene
+col1<-edgelist %>% as.data.frame() %>% mutate(V3=nn[V1], V4=nn[V2]) %>%
+    mutate(col1=ifelse(V3 %in% gene_KLF6 | V4 %in% gene_KLF6, y[2], y[3])) %>% pull(col1)
+
+#node size
+ns<-ifelse(nn %in% diff_tf$gene, 0.3, 0.05)
+#alp<-ifelse(nn %in% diff_tf$gene, 0.75, 0.6)
+
+set.seed(123)
+# network plot
+ggnet2(net, color = "party", palette = y, alpha = 0.75, size = 4, edge.alpha = 0.7,
+    edge.color="grey80", edge.size=0.3, edge.lty = "dashed", color.legend = "Gene type",
+    node.size=ns,max_size=4, mode="fruchtermanreingold")
+
+```
+#fig 7e
+```{r}
+chromatin_remodeling_genes <- c(
+  # SWI/SNF（BAF）
+  "SMARCB1", "SMARCA4", "SMARCA2", "ARID1A", "ARID1B", "PBRM1",
+  # ISWI
+  "SMARCA5", "BAZ1A", "BAZ1B",
+  # CHD
+  "CHD1", "CHD3", "CHD4", "CHD5",
+  # INO80, WR1
+  "INO80", "SRCAP", "EP400")
+
+col1<-colorRampPalette(c("#40A741","#FFFFFF","#CC2F2C"))(102)[-c(51,52)]
+pheatmap(t(scale(t(avg_expr[intersect(rownames(avg_expr), open_chromatin_genes), ]))),
+    color=col1, border_color="white", breaks=seq(-2,2,length.out=101) , clustering_distance_cols="canberra", clustering_distance_rows="canberra", clustering_method="ward.D")
+
+```

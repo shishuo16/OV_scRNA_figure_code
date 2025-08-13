@@ -1,0 +1,183 @@
+---
+title: "Figure 4"
+author: "Shi Shuo"
+date: "2025-07-22"
+output: html_document
+---
+
+```{r}
+library(RColorBrewer)
+library(CellChat)
+library(circlize)
+library(ComplexHeatmap)
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(ggsci)
+library(gplots)
+library(Hmisc)
+library(igraph)
+library(jcolors)
+library(lattice)
+library(nichenetr)
+library(pheatmap)
+library(readxl)
+library(reshape2)
+library(Seurat)
+library(tibble)
+library(tidyr)
+```
+
+#fig 4a
+```{r}
+score<-read.csv("cyto_score.byCluster.figdata.csv", row.names = 1)
+
+comp<-sapply(paste0("Cps",2:5),function(x){list(c("Cps1",x))})
+col1<-c("#0C5BB0FF", "#EE0011FF", "#15983DFF", "#EC579AFF", "#FA6B09FF")
+ggplot(score, aes(x=cluster, y=cyto_score))+
+ geom_violin(aes(fill=cluster,color=cluster),alpha=0.75)+
+ geom_boxplot(aes(color=cluster), width=0.1) +
+  stat_compare_means(
+    comparisons = comp,
+    method = "wilcox.test",
+    label = "p.signif",
+    hide.ns = F
+  )+
+  scale_color_manual(values = col1)+
+  scale_fill_manual(values = col1)+
+  labs(x="",y="Cytotoxicity score")+
+  theme_classic()+
+  theme(legend.position="NULL")
+
+
+```
+#fig 4b
+```{r}
+tme<-read.table(clus_file, head=T) %>% rename(orig.ident=Sample_id)
+
+scRNA2<-readRDS("harmony.batch_norm.addanno.rds")
+scRNA2$cluster <- scRNA2@meta.data %>% left_join(tme, by="orig.ident") %>% .$cluster
+Idents(scRNA2)<-factor(scRNA2$cluster, levels=paste0("Cps",1:5))
+
+marker_sub<-marker %>% filter(V1=="CD8 T") %>% pull(V2)
+scRNA2_sub<-subset(scRNA2, subset=Final_annotation_v1=="lymphoid-CD8")
+avg_expr <- AverageExpression(scRNA2_sub, assays = "SCT", slot = "data") %>% as.data.frame()
+colnames(avg_expr)<-gsub("SCT.","",colnames(avg_expr))
+avg_expr<-avg_expr[intersect(marker_sub, rownames(avg_expr)),]
+col1<-colorRampPalette(c("#40A741","#FFFFFF","#CC2F2C"))(102)[-c(51,52)]
+
+pheatmap(t(scale(t(avg_expr))), cluster_rows=F, cluster_col=F, color=col1, border_color="white",  breaks=seq(-1.8,1.8,length.out=101))
+
+```
+#fig 4c
+```{r}
+cor_mat<-read.csv("cor_mat.figdata.csv")
+
+center_cell <- c("CD8-GZMB","CD8-ITGAE")
+
+cor_vec <- cor_mat[center_cell, ,drop=F]
+target_cells <- unique(colnames(cor_vec)[which(abs(cor_vec) > 0, arr.ind = T)[,2]])
+target_cells <- setdiff(target_cells, center_cell)  
+
+nodes <- c(center_cell, target_cells)
+sub_cor <- cor_mat[nodes, nodes]
+
+edges <- which(abs(sub_cor) > 0 & upper.tri(sub_cor), arr.ind = TRUE)
+edge_list <- data.frame(
+  from = rownames(sub_cor)[edges[, 1]],
+  to   = colnames(sub_cor)[edges[, 2]],
+  weight = abs(sub_cor[edges]),
+  color = ifelse(sub_cor[edges] > 0, "#d73027", "#08519c")
+)
+
+g <- graph_from_data_frame(edge_list, directed = FALSE)
+
+V(g)$color <- ifelse(V(g)$name %in% center_cell, "#EBC304", "grey90")
+V(g)$size<-20
+E(g)$width <- abs(E(g)$weight) * 2 # 
+
+plot(g, vertex.frame.color = "white", vertex.label.color = "black")
+```
+
+#fig 4d
+```{r}
+fc1<-read.table(fc1_file, sep="\t")
+fc2<-read.table(fc2_file, sep="\t")
+
+dat1<-data.frame(gene=rownames(fc1),
+          avg_log2FC_1=fc1$avg_log2FC,
+          avg_log2FC_2=fc2[rownames(fc1),]$avg_log2FC
+          )
+
+g1<-ggplot(dat1, aes(x=avg_log2FC_2, y=avg_log2FC_1))+
+  geom_point(color="#224D89")+
+  geom_smooth(method = "lm", se=FALSE, color="#0BBDEF", formula = y ~ x, linetype="dashed")+
+  stat_cor(method="pearson")+
+  theme_classic()
+
+```
+#fig 4f
+```{r}
+case<-"Cps2"
+control<-"Cps1"
+
+
+cellchat.control <- readRDS(fs::path(control, "cellchat.rds"))
+cellchat.case <- readRDS(fs::path(case, "cellchat.rds"))
+object.list <- list(cellchat.control, cellchat.case)
+names(object.list)<-c(control, case)
+cellchat <- mergeCellChat(object.list, add.names = names(object.list))
+
+cellchat
+
+netVisual_bubble(cellchat,
+  sources.use = c("CD4-Treg-ISG15","CD8-ISG15","Cycling-MKI67-lymphoid"), targets.use = "CD8-GZMB",
+  comparison = c(1, 2), max.dataset = 2, title.name = paste0("Increased signaling in ", case),
+  angle.x = 90, remove.isolate = T)
+
+```
+#fig 4g
+```{r}
+all_cor_filter<-read.csv("all_cor_filter.csv", row.names = 1)
+all_cor_filter<-all_cor_filter %>% filter((!is.na(corr_direct)) & corr_direct_ov==corr_direct_panC)
+
+all_cor_sig<-acast(all_cor_filter, gene~cellType, value.var="corr_direct_ov")
+all_cor_sig[is.na(all_cor_sig)]<-0
+
+#Heatmap
+mm<-read.table("major_minor.cellType.txt", head=T)
+majorC<-data.frame(Final_annotation=colnames(all_cor_sig)) %>% left_join(mm) %>% pull(major_cell_type)
+
+col_fun<-c("grey98" , "#D72F2C", "#A6D854")
+print(col_fun)
+names(col_fun)<-c("0","1","-1")
+
+# bar plot
+count_df <- as.data.frame(matrix(0, ncol = ncol(all_cor_sig), nrow = length(col_fun)))
+rownames(count_df) <- names(col_fun)
+colnames(count_df) <- colnames(all_cor_sig)
+
+for (j in 1:ncol(all_cor_sig)) {
+  tab <- table(all_cor_sig[, j])
+  count_df[names(tab), j] <- tab
+}
+
+# 
+count_df<-count_df[-1,]
+bar_anno <- HeatmapAnnotation(
+  barplot = anno_barplot(
+    t(count_df),
+    gp = gpar(fill = col_fun[rownames(count_df)]),
+    border = FALSE
+  ),
+  annotation_name_side = "left"
+)
+
+Heatmap(all_cor_sig,col=col_fun,  name = "Sig or not",  top_annotation = bar_anno, border = T, border_gp = gpar(col = "grey90"),
+                            cluster_columns = T, cluster_rows = T,
+                            column_split = majorC, row_gap = unit(1, "mm"),
+                            show_column_dend = F, show_row_dend = F,
+                            row_names_side = "left",row_title_side = "right",column_names_rot = -90,
+                            heatmap_legend_param = list(at = c(0, 1, -1), labels = c("Not corr", "Positive", "Negative") ))
+
+

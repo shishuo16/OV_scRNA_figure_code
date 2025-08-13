@@ -1,0 +1,37 @@
+---
+title: "Figure 1"
+author: "Shi Shuo"
+date: "2025-07-24"
+output: html_document
+---
+```{r}
+library(RColorBrewer)
+library(circlize)
+library(ComplexHeatmap)
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(ggsci)
+library(gplots)
+library(jcolors)
+library(lattice)
+library(pheatmap)
+library(readxl)
+library(reshape2)
+library(Seurat)
+library(tibble)
+library(tidyr)
+```
+#fig 1c
+```{r}
+ggplot(cell_prop , aes(x=as.factor(Final_annotation), y=cell_prop, color=major_cell_type, fill=major_cell_type)) +
+  geom_boxplot(outlier.color = NA, alpha=0.2, linewidth=0.1) +
+  geom_jitter(width = 0.2, alpha = 0.5, size=0.2) +
+  scale_color_manual(values = col1)+
+  scale_fill_manual(values = col1)+
+  theme_classic() +
+  theme(axis.text.y = element_text(size=6),  axis.text = element_text(color="black"))+
+  labs(x = "", y = "Percentage of cells in TIME")+
+  coord_flip()
+```
+

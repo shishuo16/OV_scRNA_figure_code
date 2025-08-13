@@ -1,0 +1,136 @@
+---
+title: "Figure 6"
+author: "Shi Shuo"
+date: "2025-07-22"
+output: html_document
+---
+```{r}
+library(RColorBrewer)
+library(circlize)
+library(ComplexHeatmap)
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(ggsci)
+library(gplots)
+library(Hmisc)
+library(igraph)
+library(jcolors)
+library(lattice)
+library(pheatmap)
+library(readxl)
+library(reshape2)
+library(Seurat)
+library(tibble)
+library(tidyr)
+```
+#fig 6b
+```{r}
+# 
+library(ggplot2)
+library(dplyr)
+
+args<-commandArgs(T)
+files<-read.table(args[1])[,1]
+group<-read.table(args[2])[,1]
+dat<-NULL
+for(i in 1:length(files)){
+  dati<-read.table(files[i], head=T, sep="\t", quote="\"") %>% dplyr::select(Description,GeneRatio,p.adjust) %>% 
+		mutate(Group=group[i])
+	dat <- rbind(dat, dati)
+}
+dat$GeneRatio<-sapply(dat$GeneRatio, function(x) eval(parse(text=x)))
+dat$p.adjust<-ifelse(dat$p.adjust < 0.05, dat$p.adjust, NA)
+
+#select top pathway
+top_pathway<-dat %>% arrange(Group, p.adjust) %>% filter(p.adjust<0.05) %>% 
+	group_by(Group) %>% slice_head(n=5) %>% pull(Description) %>% unique()
+
+#filter sig data
+dat_in<-dat %>% filter(Description %in% top_pathway) %>% filter(p.adjust<0.05)
+
+#order pathway
+Description_level<- dat_in %>% arrange(Group, p.adjust) %>% pull(Description) %>% unique() %>% rev()
+dat_in$Description<-factor(dat_in$Description, Description_level)
+
+f1<-ggplot(dat_in, aes(x = Group, y = Description, color = p.adjust, size = GeneRatio)) +
+  geom_point() +
+  scale_color_gradient(high = "#0571b0", low = "#b2182b") +
+  theme_minimal() +
+  labs(title = "Enrichment Dot Plot",
+       x = "Groups",
+       y = "Pathways",
+       color = "p.adjust",
+       size = "Gene Ratio")
+
+pdf(paste0(args[3], ".merge.pdf"), width=12, height=6)
+plot(f1)
+dev.off()
+write.table(dat_in, paste0(args[3], ".merge.fig.txt"), row.names=F, quote=F, sep="\t")
+
+```
+#fig 6d
+```{r}
+drug<-read.csv("CCLE_NP24.2009_Drug_data_2015.02.24.csv") 
+drug$id<-gsub("_.*","",drug$CCLE.Cell.Line.Name)
+drug$drug_target<-paste(drug$Compound, drug$Target)
+
+#IC50 boxplot
+drug_target_sorted<-drug %>% group_by(drug_target) %>% summarise(value=median(IC50..uM.)) %>% arrange(value) %>% pull(drug_target)
+drug$drug_target<-factor(drug$drug_target, levels = drug_target_sorted)
+ggplot(drug, aes(x=drug_target, y=IC50..uM.))+
+  geom_boxplot(outlier.size=0,outlier.color = "NA",fill="#228923",color="black", alpha=0.75) +
+  coord_flip()+
+  theme_classic2()+
+  labs(y="IC50 (uM)")
+
+#corr dot plot
+test_res<-read.csv("test_res.csv", row.names = 1)
+test_res$AbsValue <- abs(test_res$estimate)
+test_res$cluster<-factor(test_res$cluster, levels = c("OV-KLF6","OV-NPAS3","OV-SNHG29","OV-PTTG1","OV-S100A4","OV-HLA-DPB1","OV-VEGFA","OV-IFIT1","OV-NEAT1","OV-TAGLN","OV-VIM"))
+test_res$drug_target<-factor(test_res$drug_target, levels = drug_target_sorted)
+# 
+f1<-ggplot(test_res, aes(x = cluster, y = drug_target, color = estimate, size=AbsValue)) +
+  geom_point() +
+  scale_color_gradient2(low = "#4575b4", mid = "white", high = "#d73027", midpoint = 0) +
+  #scale_size(range=c(1,10)) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), axis.text=element_text(color="black")) +
+  labs(x = "", y = "", color = "Correlation coefficient", size = "|Correlation coefficient|")
+
+
+
+```
+#fig 6e
+```{r}
+samp_cell_sub<-read.csv("OV-KLF6.compare.vln.figdata.csv")
+ggplot(samp_cell_sub, aes_string(x = "treatment", y = "Proportion", color="treatment", fill="treatment"))+
+      geom_boxplot(alpha=0.75, width=0.6)+
+      scale_color_manual(values = c("#FACE3E", "#DE1A1A"))+
+      scale_fill_manual(values = c("#FACE3E", "#DE1A1A"))+
+      geom_point(color="grey30",size=0.8)+
+      geom_line(aes_string(group="patient"), linetype="dashed", color="grey30", linewidth=0.2)+
+      stat_compare_means(label.x=1, paired = TRUE, method = "t.test")+
+      theme_classic()+
+      labs(x="", y="Cell ratio")+
+      theme(legend.position = "none", axis.text = element_text(colour = "black"))
+```
+
+#fig 6f
+```{r}
+module_scores_cli<-read.csv("km_group.csv")
+
+#km plot
+surv_obj <- Surv(module_scores_cli[[surv_time]], module_scores_cli[[surv_event]])
+ggsurv <- ggsurvplot(
+  survfit(surv_obj ~ module_scores_cli[[paste0(module, "_group")]]),
+  data = module_scores_cli,
+  palette = c("#d7191c","#4d4d4d"),
+  pval = TRUE, 
+  title = paste("Survival Analysis for", module, "in", cancer_type),
+  legend.title = module,
+  legend.lab =  sort(unique(module_scores_cli[[paste0(module, "_group")]])),
+  risk.table = TRUE 
+)+xlab("Time(days)") + ylab(surv_time)
+```
+

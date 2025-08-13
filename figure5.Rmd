@@ -1,0 +1,94 @@
+---
+title: "Figure 5"
+author: "Shi Shuo"
+date: "2025-07-22"
+output: html_document
+---
+
+```{r}
+library(RColorBrewer)
+library(CellChat)
+library(circlize)
+library(ComplexHeatmap)
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(ggsci)
+library(gplots)
+library(Hmisc)
+library(igraph)
+library(jcolors)
+library(lattice)
+library(nichenetr)
+library(pheatmap)
+library(readxl)
+library(reshape2)
+library(Seurat)
+library(tibble)
+library(tidyr)
+```
+
+#fig 5a
+```{r}
+colors_palette <- c(
+  "black",
+  "#166CBE", "#386CB0", "#80B1D3","#5D96B4", "#78DBEA", "#00B9C7","#7FCDBC",
+  "#850000","#E31A1C", "#D85A5D","#FB8072", "#E7298A", "#F781BF", "#F5BACF",
+  "#B47A50", "#FDB462", "#FFFF33"
+)
+#color palatte
+mm<-c("epithelial-malignant","epithelial-normal","lymphoid-B","lymphoid-CD4","lymphoid-CD8","lymphoid-Cycling","lymphoid-ILC","lymphoid-NK","lymphoid-Plasma","myeloid-cDC","myeloid-Clearing","myeloid-Cycling","myeloid-Macro","myeloid-Mast.cell","myeloid-Mono","myeloid-pDC","stromal-Endothelial.cell","stromal-Fib","stromal-Pericytes")
+names(colors_palette)<-mm
+
+net_file<-"Cps1.up.net" #example
+case<-strsplit(net_file, "[.]")[[1]][1]
+direct<-strsplit(net_file, "[.]")[[1]][2]
+
+net_dat<-read.table(net_file) 
+colnames(net_dat)<-c("source","target","ligand","receptor")
+net_dat$prob<-0.1
+
+##circle
+netVisual_chord_gene2(cellchat,
+  sources.use = setdiff(cells, c("epithelial-malignant")), targets.use = "epithelial-malignant",
+  slot.name = 'net', net = net_dat, lab.cex = 1.2, small.gap = 3.5,
+  color.use=colors_palette,
+  title.name = paste0(direct, "-regulated signaling in ", case))
+
+```
+#fig 5b
+```{r}
+VlnPlot(seu_obj, features=c("COL1A1","COL1A2","COL4A1","COL4A2","COL6A1","COL6A2","COL6A3","FN1"),ncol=2, pt.size=0)
+
+```
+#fig 5c
+```{r}
+df<-read.table("markers.txt", head=T, sep="\t")
+df$p_val_adj[df$p_val_adj==0]<-range(df$p_val_adj[df$p_val_adj!=0])[1]/10
+df <- df %>% mutate(log10_padj = -log10(p_val_adj))
+
+df <- df %>%
+  mutate(color = case_when(
+    avg_log2FC > 0.25 & p_val_adj < 0.05 ~ "#FF131E",
+    avg_log2FC < -0.25 & p_val_adj < 0.05 ~ "#1086B5",
+    TRUE ~ "black"
+  ))
+
+#sdc4_row <- df %>% filter(gene == "SDC4")
+
+p <- ggplot(df, aes(x = avg_log2FC, y = log10_padj)) +
+  geom_point(aes(color = color), alpha = 0.8, size = 1.5,stroke = 1,color = "black") +
+  geom_point(aes(color = color), alpha = 0.8, size = 1.0,stroke = 1) +
+  scale_color_identity() +
+  theme_classic2() +
+  labs(
+    title = "",
+    x = "avg_log2FC",
+    y = "-log10(p_val_adj)"
+  ) +
+  geom_vline(xintercept = c(-0.25, 0.25), linetype = "dashed", color = "black") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "black")
+
+
+
+```

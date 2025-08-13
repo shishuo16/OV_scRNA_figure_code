@@ -1,0 +1,131 @@
+---
+title: "Figure 3"
+author: "Shi Shuo"
+date: "2025-07-22"
+output: html_document
+---
+```{r}
+library(RColorBrewer)
+library(circlize)
+library(ComplexHeatmap)
+library(dplyr)
+library(ggplot2)
+library(ggpubr)
+library(ggsci)
+library(gplots)
+library(jcolors)
+library(lattice)
+library(pheatmap)
+library(readxl)
+library(reshape2)
+library(Seurat)
+library(tibble)
+library(tidyr)
+```
+#fig 3a
+```{r}
+dat1 <- read.csv("merge_prop_cs.mat.csv", row.names = 1)
+
+f2<-pheatmap::pheatmap(t(scale(t(dat1))),
+         breaks = seq(-2, 2, length.out=101),
+         color = colorRampPalette(rev(c('#d53e4f','#f46d43','#fdae61','#fee08b','#FFFFF4','#e6f598','#abdda4','#66c2a5','#3288bd')))(100),
+         clustering_distance_rows = "euclidean",
+         clustering_distance_cols = "euclidean",
+         cluster_rows = T,
+         clustering_method = "ward.D2",
+         cutree_cols=5
+         )
+
+#extract cluster info
+samp_clus<- cutree(f2$tree_col, k =5) %>% sort() %>% as.data.frame() 
+```
+#fig 3b 
+```{r}
+dat2<- read.table("cell_maxInclus.txt", head = T, sep="\t")
+
+dat2<-dat2 %>% arrange(V1) %>% column_to_rownames(var="Cell_type") 
+col1 <- as.vector(yarrr::piratepal("basel")[1:5])
+names(col1)<-c("Cps1", "Cps2", "Cps3", "Cps4", "Cps5")
+
+Heatmap(dat2, col=col1, row_split = majorC, row_names_side = "left", show_column_names = F, na_col = "grey98", row_names_gp = gpar(fontsize=8), name="cluster")
+          
+```
+#fig 3c
+```{r}
+module_scores_cli<-read.csv("km_group.csv")
+
+module<-"Cps1"
+# ggsurvplot KM plot
+surv_obj <- Surv(module_scores_cli[[surv_time]], module_scores_cli[[surv_event]])
+ggsurv <- ggsurvplot(
+  survfit(surv_obj ~ module_scores_cli[[paste0(module, "_group")]]),
+  data = module_scores_cli,
+  palette = c("#d7191c","#4d4d4d"),
+  pval = TRUE, 
+  title = paste("Survival Analysis for", module, "in", cancer_type),
+  legend.title = module,
+  legend.lab =  sort(unique(module_scores_cli[[paste0(module, "_group")]])),
+  risk.table = F 
+)+xlab("Time(days)") + ylab(surv_time)
+  
+
+```
+#fig 3e
+```{r}
+scRNA2<-readRDS("harmony.batch_norm.addanno.rds")
+
+markers<-read.table("markers.txt", head=T)
+
+#dotplot
+gene<-markers %>% filter(p_val_adj<0.0001 & avg_log2FC > 0.25) %>% filter(!grepl("^ENSG", gene))%>% group_by(cluster) %>%  arrange(desc(avg_log2FC)) %>% slice_head(n=10) %>% pull(gene)
+
+DotPlot(scRNA2, features = unique(gene)) +
+  RotatedAxis() +
+  scale_color_gradient2(low = "#0571b0", mid = "white", high = "#b2182b", midpoint = 0)
+```
+#fig 3f
+```{r}
+prefix<-"KEGG"
+files<-read.table("file.KEGG")[,1]
+group<-read.table("group.KEGG")[,1]
+dat<-NULL
+for(i in 1:length(files)){
+  dati<-read.table(files[i], head=T, sep="\t") %>% filter(Level1!="Human Diseases") %>%
+    mutate(Description=paste(Description, "(", Level2,")")) %>%
+    dplyr::select(Description,GeneRatio,p.adjust) %>%
+    mutate(Group=group[i])
+  dat <- rbind(dat, dati)
+}
+dat$GeneRatio<-sapply(dat$GeneRatio, function(x) eval(parse(text=x)))
+dat$p.adjust<-ifelse(dat$p.adjust < 0.05, dat$p.adjust, NA)
+
+#select top pathway
+top_pathway<-dat %>% arrange(Group, p.adjust) %>% filter(p.adjust<0.05) %>%
+  group_by(Group) %>% slice_head(n=5) %>% pull(Description) %>% unique()
+
+#filter sig data
+dat_in<-dat %>% filter(Description %in% top_pathway) %>% filter(p.adjust<0.05)
+
+#order pathway
+Description_level<- dat_in %>% mutate(lab=gsub(".*[(]", "(", Description)) %>% arrange(lab, Description) %>% pull(Description) %>% unique()
+Description_level<-rev(c(grep("Immune system", Description_level, value = T), grep("Immune system", Description_level, value = T, invert = T)))
+dat_in$Description<-factor(dat_in$Description, Description_level)
+
+dat_in$UpDown<-ifelse(grepl("_pos", dat_in$Group), "Up", "Down")
+f1<-ggplot(dat_in, aes(x = Group, y = Description, color = UpDown, size = -log10(p.adjust))) +
+  geom_point() +
+  scale_color_manual(values = c("#377EB8", "#E41A1C"))+
+  #scale_color_gradient(high = "#0571b0", low = "#b2182b") +
+  theme_minimal() +
+  theme(axis.text = element_text(colour = "black"), legend.position = "top")+
+  labs(title = "",
+       x = "",
+       y = "",
+       color = "Up or down",
+       size = "-log10(p.adjust)")
+f1
+
+#write.table(dat_in, paste0(prefix, ".merge.fig.removeDisease.txt"), row.names=F, quote=F, sep="\t")
+
+```
+
